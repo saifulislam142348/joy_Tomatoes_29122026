@@ -1,0 +1,123 @@
+name: Deploy to Hostinger
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: hostinger-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy wa.seradealbd.com
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check Hostinger SSH secrets
+        id: check
+        env:
+          HOSTINGER_HOST: ${{ secrets.HOSTINGER_HOST }}
+          HOSTINGER_USER: ${{ secrets.HOSTINGER_USER }}
+          HOSTINGER_SSH_KEY: ${{ secrets.HOSTINGER_SSH_KEY }}
+          HOSTINGER_PATH: ${{ secrets.HOSTINGER_PATH }}
+        run: |
+          if [ -z "$HOSTINGER_HOST" ] || [ -z "$HOSTINGER_USER" ] || [ -z "$HOSTINGER_SSH_KEY" ] || [ -z "$HOSTINGER_PATH" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Hostinger deploy skipped"
+              echo "Add these repository secrets under **Settings -> Secrets and variables -> Actions** to enable automatic deploy to \`wa.seradealbd.com\`:"
+              echo "- \`HOSTINGER_HOST\` (SSH host/IP from hPanel)"
+              echo "- \`HOSTINGER_USER\` (SSH username from hPanel)"
+              echo "- \`HOSTINGER_PORT\` (optional, defaults to \`65002\` on Hostinger)"
+              echo "- \`HOSTINGER_SSH_KEY\` (private SSH key)"
+              echo "- \`HOSTINGER_PATH\` (full path to Laravel project root on Hostinger)"
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "Skipping deploy: Hostinger SSH secrets are not configured yet."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository
+        if: steps.check.outputs.configured == 'true'
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        if: steps.check.outputs.configured == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Build frontend assets
+        if: steps.check.outputs.configured == 'true'
+        run: |
+          npm ci
+          npm run build
+
+      - name: Prepare SSH client
+        if: steps.check.outputs.configured == 'true'
+        env:
+          HOSTINGER_HOST: ${{ secrets.HOSTINGER_HOST }}
+          HOSTINGER_PORT: ${{ secrets.HOSTINGER_PORT }}
+          HOSTINGER_SSH_KEY: ${{ secrets.HOSTINGER_SSH_KEY }}
+        run: |
+          PORT="${HOSTINGER_PORT:-65002}"
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$HOSTINGER_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -p "$PORT" -H "$HOSTINGER_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+
+      - name: Upload built Vite assets
+        if: steps.check.outputs.configured == 'true'
+        env:
+          HOSTINGER_HOST: ${{ secrets.HOSTINGER_HOST }}
+          HOSTINGER_USER: ${{ secrets.HOSTINGER_USER }}
+          HOSTINGER_PORT: ${{ secrets.HOSTINGER_PORT }}
+          HOSTINGER_PATH: ${{ secrets.HOSTINGER_PATH }}
+        run: |
+          PORT="${HOSTINGER_PORT:-65002}"
+          rsync -avz --delete \
+            -e "ssh -i ~/.ssh/deploy_key -p $PORT -o StrictHostKeyChecking=accept-new" \
+            public/build/ "${HOSTINGER_USER}@${HOSTINGER_HOST}:${HOSTINGER_PATH}/public/build/"
+
+      - name: Pull code, reinstall Composer deps for PHP 8.4.0, and refresh Laravel caches
+        if: steps.check.outputs.configured == 'true'
+        env:
+          HOSTINGER_HOST: ${{ secrets.HOSTINGER_HOST }}
+          HOSTINGER_USER: ${{ secrets.HOSTINGER_USER }}
+          HOSTINGER_PORT: ${{ secrets.HOSTINGER_PORT }}
+          HOSTINGER_PATH: ${{ secrets.HOSTINGER_PATH }}
+        run: |
+          PORT="${HOSTINGER_PORT:-65002}"
+          ssh -i ~/.ssh/deploy_key -p "$PORT" -o StrictHostKeyChecking=accept-new \
+            "${HOSTINGER_USER}@${HOSTINGER_HOST}" bash -s -- "$HOSTINGER_PATH" <<'EOF'
+          set -euo pipefail
+          APP_PATH="$1"
+          cd "$APP_PATH"
+
+          git pull --ff-only origin master
+
+          PHP_BIN="/opt/alt/php84/usr/bin/php"
+          if [ ! -x "$PHP_BIN" ]; then
+            PHP_BIN="$(command -v php)"
+          fi
+          COMPOSER_BIN="$(command -v composer)"
+
+          if [ -f vendor/composer/platform_check.php ] && grep -qE "80401|>= 8\.4\.1" vendor/composer/platform_check.php; then
+            echo "Removing stale vendor directory requiring PHP >= 8.4.1..."
+            rm -rf vendor
+          fi
+
+          "$PHP_BIN" "$COMPOSER_BIN" install --no-dev --no-interaction --prefer-dist --optimize-autoloader
+          "$PHP_BIN" artisan migrate --force
+          "$PHP_BIN" artisan optimize:clear
+          "$PHP_BIN" artisan config:cache
+          "$PHP_BIN" artisan route:cache
+          EOF
+
+      - name: Cleanup SSH key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
