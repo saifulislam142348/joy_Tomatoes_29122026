@@ -22,15 +22,18 @@ A full-stack FMCG brand storefront and wholesale e-commerce platform built in a 
 
 ## Admin Panel (`/admin`)
 
-- **Email**: `admin@joystudio.dev`
+- **Email**: `labonifood2014@gmail.com`
 - **Password**: `password123`
 - Modules: Overview Dashboard, Orders & TrxID Verification, Products & Dynamic Weights, Animated Banners, YouTube Videos, Offers & Coupons, Dual Payment Methods, Blog & Recipes, B2B Dealer Inquiries, Messages Inbox, Site Settings.
 
 ## Commands
 
 ```bash
+composer install
 php artisan migrate --seed
 npm run build
 php artisan test
 php artisan serve --port=8000
 ```
+
+> If you see `Your Composer dependencies require a PHP version ">= 8.4.1"`, your local `vendor/` folder is stale from an earlier commit. Run `composer install` (or delete `vendor/` and run `composer install`) to regenerate `vendor/composer/platform_check.php` for PHP `>= 8.4.0`.

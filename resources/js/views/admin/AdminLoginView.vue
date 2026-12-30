@@ -63,7 +63,7 @@ async function submitLogin() {
                 <form class="form-stack" @submit.prevent="submitLogin">
                     <div class="field">
                         <label for="login-email">ইমেইল</label>
-                        <input id="login-email" v-model="email" type="email" class="input" placeholder="admin@joystudio.dev" required />
+                        <input id="login-email" v-model="email" type="email" class="input" placeholder="labonifood2014@gmail.com" required />
                     </div>
                     <div class="field">
                         <label for="login-password">পাসওয়ার্ড</label>
@@ -77,7 +77,7 @@ async function submitLogin() {
 
                 <div class="auth-demo-note">
                     <strong>লোকাল টেস্ট অ্যাকাউন্ট</strong>
-                    <span>Email: <code class="mono">admin@joystudio.dev</code></span>
+                    <span>Email: <code class="mono">labonifood2014@gmail.com</code></span>
                     <span>Password: <code class="mono">password123</code></span>
                 </div>
             </div>

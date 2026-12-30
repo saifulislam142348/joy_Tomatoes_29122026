@@ -93,7 +93,7 @@ class JoyStoreApiTest extends TestCase
     public function test_admin_can_manage_personal_mfs_and_orders(): void
     {
         $this->seed(JoyStoreSeeder::class);
-        $admin = User::where('email', 'admin@joystudio.dev')->first();
+        $admin = User::where('email', 'labonifood2014@gmail.com')->first();
         Sanctum::actingAs($admin);
 
         $this->postJson('/api/admin/payment-methods', [
