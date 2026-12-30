@@ -20,7 +20,7 @@ onMounted(async () => {
         <div class="container">
             <div class="section-head">
                 <div>
-                    <span class="section-eyebrow">রেসিপি ও নিউজ</span>
+                    <span style="display:block;font-size:12.5px;font-weight:700;color:var(--joy-red);margin-bottom:4px;">রেসিপি ও নিউজ</span>
                     <h1 class="section-title">JOY ব্লগ ও কিচেন গাইড</h1>
                 </div>
             </div>

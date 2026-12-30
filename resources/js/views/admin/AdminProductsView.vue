@@ -241,12 +241,12 @@ onMounted(load);
                         </div>
 
                         <!-- Dynamic Weight Variants Editor -->
-                        <div style="border-top: 1px solid var(--border); padding-top: 14px;">
+                        <div style="border-top: 1px solid var(--line); padding-top: 14px;">
                             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
                                 <strong>ডাইনামিক ওজন ও দাম (B2C / B2B)</strong>
                                 <button type="button" class="btn btn-dark btn-sm" @click="addVariant"><Plus :size="14" /> ওজন যোগ করুন</button>
                             </div>
-                            <div v-for="(v, idx) in form.variants" :key="idx" style="padding: 12px; border-radius: 8px; background: var(--bg); border: 1px solid var(--border); margin-bottom: 10px;">
+                            <div v-for="(v, idx) in form.variants" :key="idx" style="padding: 12px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); margin-bottom: 10px;">
                                 <div class="form-row" style="grid-template-columns: 1.5fr 1fr 1fr 1fr;">
                                     <div class="field"><label>ওজন/প্যাক *</label><input v-model="v.weight_label" class="input" required placeholder="4.5 kg Jar" /></div>
                                     <div class="field"><label>খুচরা (৳)</label><input v-model.number="v.retail_price" type="number" class="input" required /></div>

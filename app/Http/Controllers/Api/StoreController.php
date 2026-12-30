@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Banner;
 use App\Models\BlogPost;
 use App\Models\Category;
+use App\Models\ContactMessage;
 use App\Models\Coupon;
 use App\Models\Order;
 use App\Models\PaymentMethod;
@@ -309,6 +310,23 @@ class StoreController extends Controller
         return response()->json([
             'message' => 'আপনার পাইকারি / ডিলার আবেদন জমা হয়েছে! আমাদের টিম শীঘ্রই যোগাযোগ করবে।',
             'data' => $inquiry,
+        ], 201);
+    }
+
+    public function submitContact(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'email' => ['required', 'email', 'max:160'],
+            'subject' => ['nullable', 'string', 'max:180'],
+            'message' => ['required', 'string', 'min:10', 'max:4000'],
+        ]);
+
+        $message = ContactMessage::create($validated);
+
+        return response()->json([
+            'message' => 'আপনার বার্তা পৌঁছেছে। আমরা দ্রুত যোগাযোগ করব।',
+            'data' => $message,
         ], 201);
     }
 }

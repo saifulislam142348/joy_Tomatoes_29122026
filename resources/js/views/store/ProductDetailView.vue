@@ -110,7 +110,7 @@ onMounted(() => load(route.params.slug));
                         </div>
                     </div>
 
-                    <div v-if="selectedVariant" style="padding: 14px; border-radius: 10px; background: var(--bg); border: 1px solid var(--border);">
+                    <div v-if="selectedVariant" style="padding: 14px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line);">
                         <div style="display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
                             <div>
                                 <span class="price-main" :class="{ b2b: cart.state.mode === 'b2b' }" style="font-size: 28px;">
@@ -140,12 +140,12 @@ onMounted(() => load(route.params.slug));
                         </button>
                     </div>
 
-                    <div style="border-top: 1px solid var(--border); padding-top: 14px;">
+                    <div style="border-top: 1px solid var(--line); padding-top: 14px;">
                         <strong style="display: block; margin-bottom: 6px;">বিস্তারিত বিবরণ</strong>
                         <p class="muted" style="white-space: pre-line; font-size: 14.5px;">{{ product.description }}</p>
                     </div>
 
-                    <div v-if="product.ingredients" style="border-top: 1px solid var(--border); padding-top: 14px;">
+                    <div v-if="product.ingredients" style="border-top: 1px solid var(--line); padding-top: 14px;">
                         <strong style="display: block; margin-bottom: 6px;">উপাদান (Ingredients)</strong>
                         <p class="subtle" style="font-size: 13px;">{{ product.ingredients }}</p>
                     </div>

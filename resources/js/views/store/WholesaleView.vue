@@ -77,7 +77,7 @@ onMounted(() => {
             <div class="container">
                 <div class="section-head">
                     <div>
-                        <span class="section-eyebrow">B2B পাইকারি প্রাইসিং</span>
+                        <span style="display:block;font-size:12.5px;font-weight:700;color:var(--joy-red);margin-bottom:4px;">B2B পাইকারি প্রাইসিং</span>
                         <h2 class="section-title">কার্টন ও জার রেটে অর্ডার করুন</h2>
                     </div>
                 </div>
