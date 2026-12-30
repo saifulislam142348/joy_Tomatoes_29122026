@@ -32,7 +32,7 @@ async function submit() {
     <section class="section">
         <div class="container">
             <div style="margin-bottom: 32px;">
-                <span class="section-eyebrow">যোগাযোগ</span>
+                <span style="display:block;font-size:12.5px;font-weight:700;color:var(--joy-red);margin-bottom:4px;">যোগাযোগ</span>
                 <h1 class="section-title">আমাদের সাথে যোগাযোগ করুন</h1>
             </div>
 

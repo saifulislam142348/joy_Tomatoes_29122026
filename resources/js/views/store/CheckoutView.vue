@@ -130,7 +130,7 @@ async function submitOrder() {
             <CheckCircle2 :size="54" style="color: var(--joy-green); margin: 0 auto 14px;" />
             <h1 style="font-size: 28px; font-weight: 800; margin-bottom: 8px;">অর্ডার কনফার্ম হয়েছে!</h1>
             <p class="muted">আপনার অর্ডার নম্বর: <strong class="mono" style="color: var(--joy-red);">{{ placedOrder.order_number }}</strong></p>
-            <div style="margin: 22px 0; padding: 16px; border-radius: 10px; background: var(--bg); border: 1px solid var(--border); text-align: left;">
+            <div style="margin: 22px 0; padding: 16px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); text-align: left;">
                 <div class="summary-line"><span>অর্ডার ধরন</span><strong>{{ placedOrder.order_type.toUpperCase() }}</strong></div>
                 <div class="summary-line"><span>পেমেন্ট মেথড</span><strong>{{ placedOrder.payment_method_name }}</strong></div>
                 <div class="summary-line"><span>পেমেন্ট স্ট্যাটাস</span><span class="badge badge-amber">{{ placedOrder.payment_status }}</span></div>
@@ -141,7 +141,7 @@ async function submitOrder() {
 
         <template v-else>
             <div style="padding-top: 28px;">
-                <span class="section-eyebrow">নিরাপদ চেকআউট</span>
+                <span style="display:block;font-size:12.5px;font-weight:700;color:var(--joy-red);margin-bottom:4px;">নিরাপদ চেকআউট</span>
                 <h1 class="section-title">অর্ডার সম্পন্ন করুন</h1>
             </div>
 
@@ -267,7 +267,7 @@ async function submitOrder() {
                 <aside class="card-panel form-stack" style="position: sticky; top: 94px;">
                     <h2 style="font-size: 20px;">অর্ডার সামারি</h2>
 
-                    <div style="display: flex; flex-direction: column; gap: 10px; border-bottom: 1px solid var(--border); padding-bottom: 12px;">
+                    <div style="display: flex; flex-direction: column; gap: 10px; border-bottom: 1px solid var(--line); padding-bottom: 12px;">
                         <div v-for="item in cart.state.items" :key="item.variant_id" style="display: flex; justify-content: space-between; font-size: 14px; gap: 10px;">
                             <div>
                                 <div style="font-weight: 600;">{{ item.product_name }}</div>

@@ -31,7 +31,7 @@ onMounted(async () => {
                 {{ post.title }}
             </h1>
             <p class="subtle" style="margin-bottom: 24px;">{{ post.author }} · {{ post.read_time }}</p>
-            <img :src="post.cover_image || '/images/joy/blog-chicken.jpg'" :alt="post.title" style="width: 100%; border-radius: 14px; margin-bottom: 28px; border: 1px solid var(--border);" />
+            <img :src="post.cover_image || '/images/joy/blog-chicken.jpg'" :alt="post.title" style="width: 100%; border-radius: 14px; margin-bottom: 28px; border: 1px solid var(--line);" />
             <div style="font-size: 16.5px; line-height: 1.85; white-space: pre-line; color: var(--ink);">
                 {{ post.content }}
             </div>

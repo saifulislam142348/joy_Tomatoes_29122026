@@ -1,6 +1,6 @@
 # JOY Food & Beverage — B2C & B2B E-Commerce Platform
 
-A full-stack FMCG brand storefront and wholesale e-commerce platform built in a single repository with **PHP 8.4**, **Laravel 13**, **Vue 3 + Vue Router 4**, **Laravel Sanctum**, and **MySQL 8**.
+A full-stack FMCG brand storefront and wholesale e-commerce platform built in a single repository with **PHP 8.4.0+** (`config.platform.php: 8.4.0`), **Laravel 13.50**, **Vue 3 + Vue Router 4**, **Laravel Sanctum**, and **MySQL 8**.
 
 - **Brand**: JOY Food & Beverage (`সস এর Boss` · `Fun. Tasty. Joyful!`)
 - **Manufacturer**: লাবনী ফুড এন্ড কনজুমার প্রোডাক্টস (BSTI `BDS: 512`)

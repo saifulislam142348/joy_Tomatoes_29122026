@@ -82,6 +82,19 @@ class ProductAdminController extends Controller
         return response()->json(['message' => 'প্রোডাক্ট ডিলিট হয়েছে।']);
     }
 
+    public function uploadImage(Request $request): JsonResponse
+    {
+        $request->validate([
+            'image' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+        ]);
+
+        $path = $request->file('image')->store('products', 'public');
+
+        return response()->json([
+            'url' => '/storage/'.$path,
+        ]);
+    }
+
     private function validatePayload(Request $request, ?int $ignoreId = null): array
     {
         return $request->validate([
