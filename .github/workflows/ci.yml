@@ -8,7 +8,7 @@ on:
 
 jobs:
   verify:
-    name: Verify PHP 8.4.0, Tests & Assets
+    name: Verify PHP 8.4.0, Assets & Tests
     runs-on: ubuntu-latest
 
     steps:
@@ -47,14 +47,6 @@ jobs:
           '
           composer check-platform-reqs
 
-      - name: Prepare application environment
-        run: |
-          cp .env.example .env
-          php artisan key:generate
-
-      - name: Run Laravel test suite
-        run: php artisan test
-
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
@@ -65,3 +57,11 @@ jobs:
         run: |
           npm ci
           npm run build
+
+      - name: Prepare application environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+
+      - name: Run Laravel test suite
+        run: php artisan test
