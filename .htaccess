@@ -1,0 +1,29 @@
+# Disable directory browsing and negotiation leaks
+Options -Indexes -MultiViews
+
+# Block direct HTTP access to hidden files and dotfiles (except .well-known for SSL verification)
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    RewriteRule ^\.well-known/ - [L]
+    RewriteRule (^|/)\.(?!well-known/) - [F,L]
+
+    # Block direct access to sensitive Laravel directories and root config files
+    RewriteRule ^(app|bootstrap|config|database|node_modules|resources|routes|storage|tests|vendor)(/|$) - [F,L]
+    RewriteRule ^(artisan|composer\.(json|lock)|package(-lock)?\.json|phpunit\.xml|vite\.config\.js|AGENTS\.md|CLAUDE\.md|README\.md|DEPLOYMENT\.md)$ - [F,L]
+
+    # If the hosting document root points to the project root instead of /public,
+    # transparently route all remaining requests into public/
+    RewriteCond %{REQUEST_URI} !^/public/
+    RewriteRule ^(.*)$ public/$1 [L]
+</IfModule>
+
+<FilesMatch "(^\.env|^\.git|\.sql$|\.sqlite$|\.bak$|\.log$|\.zip$|\.tar\.gz$)">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>

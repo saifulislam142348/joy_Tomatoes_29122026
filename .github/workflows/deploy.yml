@@ -1,121 +1,398 @@
-name: Deploy to Hostinger
+name: CI/CD Production Deploy (PHP 8.4)
 
 on:
   push:
     branches: [master]
+    tags: ['v*']
+  pull_request:
+    branches: [master]
   workflow_dispatch:
 
 concurrency:
-  group: hostinger-deploy
+  group: production-deploy-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    name: Deploy wa.seradealbd.com
+  test-and-build:
+    name: Test, Lint & Build (PHP 8.4)
     runs-on: ubuntu-latest
 
     steps:
-      - name: Check Hostinger SSH secrets
-        id: check
-        env:
-          HOSTINGER_HOST: ${{ secrets.HOSTINGER_HOST }}
-          HOSTINGER_USER: ${{ secrets.HOSTINGER_USER }}
-          HOSTINGER_SSH_KEY: ${{ secrets.HOSTINGER_SSH_KEY }}
-          HOSTINGER_PATH: ${{ secrets.HOSTINGER_PATH }}
-        run: |
-          if [ -z "$HOSTINGER_HOST" ] || [ -z "$HOSTINGER_USER" ] || [ -z "$HOSTINGER_SSH_KEY" ] || [ -z "$HOSTINGER_PATH" ]; then
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            {
-              echo "### Hostinger deploy skipped"
-              echo "Add these repository secrets under **Settings -> Secrets and variables -> Actions** to enable automatic deploy to \`wa.seradealbd.com\`:"
-              echo "- \`HOSTINGER_HOST\` (SSH host/IP from hPanel)"
-              echo "- \`HOSTINGER_USER\` (SSH username from hPanel)"
-              echo "- \`HOSTINGER_PORT\` (optional, defaults to \`65002\` on Hostinger)"
-              echo "- \`HOSTINGER_SSH_KEY\` (private SSH key)"
-              echo "- \`HOSTINGER_PATH\` (full path to Laravel project root on Hostinger)"
-            } >> "$GITHUB_STEP_SUMMARY"
-            echo "Skipping deploy: Hostinger SSH secrets are not configured yet."
-          else
-            echo "configured=true" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Checkout repository
-        if: steps.check.outputs.configured == 'true'
         uses: actions/checkout@v4
 
+      - name: Setup PHP 8.4
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, xml, ctype, iconv, intl, pdo, pdo_mysql, pdo_sqlite, curl, zip, gd, bcmath, openssl, fileinfo, tokenizer
+          coverage: none
+
+      - name: Validate composer.json and composer.lock
+        run: composer validate --strict
+
+      - name: Lint all PHP files for PHP 8.4 syntax
+        run: |
+          set -euo pipefail
+          find app bootstrap config database routes tests -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null
+          echo "All PHP files passed PHP 8.4 syntax lint."
+
+      - name: Install Composer dependencies
+        run: composer install --no-interaction --prefer-dist --optimize-autoloader
+
+      - name: Verify PHP 8.4.0 / 8.4.1 platform compatibility
+        run: |
+          php -r '
+          $lock = json_decode(file_get_contents("composer.lock"), true);
+          foreach (array_merge($lock["packages"] ?? [], $lock["packages-dev"] ?? []) as $pkg) {
+              if (str_starts_with($pkg["name"], "symfony/") && preg_match("/^v?8\.[1-9]/", $pkg["version"])) {
+                  fwrite(STDERR, "Incompatible Symfony version for PHP 8.4.0/8.4.1: {$pkg["name"]} {$pkg["version"]}\n");
+                  exit(1);
+              }
+          }
+          $check = file_get_contents("vendor/composer/platform_check.php");
+          if (str_contains($check, "80401") || str_contains($check, ">= 8.4.1")) {
+              fwrite(STDERR, "platform_check.php unexpectedly requires PHP >= 8.4.1\n");
+              exit(1);
+          }
+          echo "OK: Compatible with PHP 8.4.0, 8.4.1, and newer 8.4.x releases.\n";
+          '
+          composer check-platform-reqs
+
       - name: Setup Node.js 22
-        if: steps.check.outputs.configured == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
 
-      - name: Build frontend assets
-        if: steps.check.outputs.configured == 'true'
+      - name: Build production Vite assets
         run: |
           npm ci
           npm run build
 
-      - name: Prepare SSH client
-        if: steps.check.outputs.configured == 'true'
-        env:
-          HOSTINGER_HOST: ${{ secrets.HOSTINGER_HOST }}
-          HOSTINGER_PORT: ${{ secrets.HOSTINGER_PORT }}
-          HOSTINGER_SSH_KEY: ${{ secrets.HOSTINGER_SSH_KEY }}
+      - name: Run Laravel test suite
         run: |
-          PORT="${HOSTINGER_PORT:-65002}"
+          cp .env.example .env
+          php artisan key:generate
+          php artisan test
+          rm -f .env
+
+      - name: Upload built frontend assets artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vite-build
+          path: public/build/
+          retention-days: 3
+
+  deploy:
+    name: Deploy to cPanel / Hostinger
+    needs: test-and-build
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Detect deployment transport and verify secrets
+        id: config
+        env:
+          DEPLOY_PROTOCOL: ${{ secrets.DEPLOY_PROTOCOL }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST || secrets.HOSTINGER_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER || secrets.HOSTINGER_USER }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT || secrets.HOSTINGER_PORT }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH || secrets.HOSTINGER_PATH }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY || secrets.HOSTINGER_SSH_KEY }}
+          DEPLOY_PASSWORD: ${{ secrets.DEPLOY_PASSWORD }}
+          DEPLOY_URL: ${{ secrets.DEPLOY_URL || 'https://wa.seradealbd.com' }}
+        run: |
+          if [ -z "$DEPLOY_HOST" ] || [ -z "$DEPLOY_USER" ] || [ -z "$DEPLOY_PATH" ]; then
+            echo "mode=none" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Deployment NOT Executed (Hosting Secrets Missing)"
+              echo "Tests and Vite build **passed**, but live deployment was skipped because hosting credentials are not yet set in **Settings -> Secrets and variables -> Actions**."
+              echo ""
+              echo "See \`DEPLOYMENT.md\` for exact secret names (\`DEPLOY_HOST\`, \`DEPLOY_USER\`, \`DEPLOY_PATH\`, plus \`DEPLOY_SSH_KEY\` for SSH or \`DEPLOY_PASSWORD\` + \`DEPLOY_PROTOCOL=sftp|ftps\`)."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice::Deployment skipped: configure hosting secrets in GitHub Settings -> Secrets and variables -> Actions (see DEPLOYMENT.md)."
+            exit 0
+          fi
+
+          if [ -n "$DEPLOY_SSH_KEY" ]; then
+            echo "mode=ssh" >> "$GITHUB_OUTPUT"
+            echo "port=${DEPLOY_PORT:-65002}" >> "$GITHUB_OUTPUT"
+          elif [ -n "$DEPLOY_PASSWORD" ] && [ "${DEPLOY_PROTOCOL,,}" = "sftp" ]; then
+            echo "mode=sftp" >> "$GITHUB_OUTPUT"
+            echo "port=${DEPLOY_PORT:-22}" >> "$GITHUB_OUTPUT"
+          elif [ -n "$DEPLOY_PASSWORD" ]; then
+            echo "mode=ftps" >> "$GITHUB_OUTPUT"
+            echo "port=${DEPLOY_PORT:-21}" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=none" >> "$GITHUB_OUTPUT"
+            echo "::warning::DEPLOY_HOST/USER/PATH set, but neither DEPLOY_SSH_KEY (SSH) nor DEPLOY_PASSWORD (SFTP/FTPS) was provided."
+          fi
+
+      - name: Checkout repository
+        if: steps.config.outputs.mode != 'none'
+        uses: actions/checkout@v4
+
+      - name: Download compiled Vite assets
+        if: steps.config.outputs.mode != 'none'
+        uses: actions/download-artifact@v4
+        with:
+          name: vite-build
+          path: public/build/
+
+      # ---------------- SSH Deployment (Backup + Composer + Safe Migrate + Rollback) ----------------
+      - name: Prepare SSH client
+        if: steps.config.outputs.mode == 'ssh'
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST || secrets.HOSTINGER_HOST }}
+          DEPLOY_PORT: ${{ steps.config.outputs.port }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY || secrets.HOSTINGER_SSH_KEY }}
+        run: |
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
-          printf '%s\n' "$HOSTINGER_SSH_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -p "$PORT" -H "$HOSTINGER_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          ssh-keyscan -p "$DEPLOY_PORT" -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
 
-      - name: Upload built Vite assets
-        if: steps.check.outputs.configured == 'true'
+      - name: Backup current release on server (SSH)
+        id: backup
+        if: steps.config.outputs.mode == 'ssh'
         env:
-          HOSTINGER_HOST: ${{ secrets.HOSTINGER_HOST }}
-          HOSTINGER_USER: ${{ secrets.HOSTINGER_USER }}
-          HOSTINGER_PORT: ${{ secrets.HOSTINGER_PORT }}
-          HOSTINGER_PATH: ${{ secrets.HOSTINGER_PATH }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST || secrets.HOSTINGER_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER || secrets.HOSTINGER_USER }}
+          DEPLOY_PORT: ${{ steps.config.outputs.port }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH || secrets.HOSTINGER_PATH }}
         run: |
-          PORT="${HOSTINGER_PORT:-65002}"
-          rsync -avz --delete \
-            -e "ssh -i ~/.ssh/deploy_key -p $PORT -o StrictHostKeyChecking=accept-new" \
-            public/build/ "${HOSTINGER_USER}@${HOSTINGER_HOST}:${HOSTINGER_PATH}/public/build/"
+          BACKUP_NAME="prev_$(date -u +%Y%m%d_%H%M%S).tar.gz"
+          echo "name=$BACKUP_NAME" >> "$GITHUB_OUTPUT"
+          ssh -i ~/.ssh/deploy_key -p "$DEPLOY_PORT" -o StrictHostKeyChecking=accept-new \
+            "${DEPLOY_USER}@${DEPLOY_HOST}" bash -s -- "$DEPLOY_PATH" "$BACKUP_NAME" <<'EOF'
+          set -euo pipefail
+          APP_PATH="$1"
+          BACKUP_NAME="$2"
+          mkdir -p "$APP_PATH/.deploy_backups"
+          cd "$APP_PATH"
+          TARGETS=""
+          for item in app bootstrap config database resources routes public/build public/.htaccess public/index.php .htaccess composer.json composer.lock artisan; do
+            [ -e "$item" ] && TARGETS="$TARGETS $item"
+          done
+          if [ -n "$TARGETS" ]; then
+            tar -czf ".deploy_backups/$BACKUP_NAME" $TARGETS
+            echo "Backup created: .deploy_backups/$BACKUP_NAME"
+          fi
+          # Keep only the 3 most recent backups
+          ls -1t .deploy_backups/prev_*.tar.gz 2>/dev/null | tail -n +4 | xargs -r rm -f
+          EOF
 
-      - name: Pull code, reinstall Composer deps for PHP 8.4.0, and refresh Laravel caches
-        if: steps.check.outputs.configured == 'true'
+      - name: Sync application code and built assets (SSH rsync)
+        if: steps.config.outputs.mode == 'ssh'
         env:
-          HOSTINGER_HOST: ${{ secrets.HOSTINGER_HOST }}
-          HOSTINGER_USER: ${{ secrets.HOSTINGER_USER }}
-          HOSTINGER_PORT: ${{ secrets.HOSTINGER_PORT }}
-          HOSTINGER_PATH: ${{ secrets.HOSTINGER_PATH }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST || secrets.HOSTINGER_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER || secrets.HOSTINGER_USER }}
+          DEPLOY_PORT: ${{ steps.config.outputs.port }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH || secrets.HOSTINGER_PATH }}
         run: |
-          PORT="${HOSTINGER_PORT:-65002}"
-          ssh -i ~/.ssh/deploy_key -p "$PORT" -o StrictHostKeyChecking=accept-new \
-            "${HOSTINGER_USER}@${HOSTINGER_HOST}" bash -s -- "$HOSTINGER_PATH" <<'EOF'
+          rsync -az --delete \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            --exclude='.deploy_backups/' \
+            --exclude='node_modules/' \
+            --exclude='vendor/' \
+            --exclude='tests/' \
+            --exclude='.env' \
+            --exclude='.env.*' \
+            --exclude='storage/app/public/' \
+            --exclude='storage/logs/' \
+            --exclude='storage/framework/sessions/' \
+            --exclude='storage/framework/cache/' \
+            --exclude='storage/framework/views/' \
+            --exclude='storage/*.key' \
+            --exclude='database/*.sqlite*' \
+            --exclude='public/storage' \
+            -e "ssh -i ~/.ssh/deploy_key -p $DEPLOY_PORT -o StrictHostKeyChecking=accept-new" \
+            ./ "${DEPLOY_USER}@${DEPLOY_HOST}:${DEPLOY_PATH}/"
+
+      - name: Install Composer deps, run safe migrations, permissions & caches (SSH)
+        if: steps.config.outputs.mode == 'ssh'
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST || secrets.HOSTINGER_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER || secrets.HOSTINGER_USER }}
+          DEPLOY_PORT: ${{ steps.config.outputs.port }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH || secrets.HOSTINGER_PATH }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -p "$DEPLOY_PORT" -o StrictHostKeyChecking=accept-new \
+            "${DEPLOY_USER}@${DEPLOY_HOST}" bash -s -- "$DEPLOY_PATH" <<'EOF'
           set -euo pipefail
           APP_PATH="$1"
           cd "$APP_PATH"
 
-          git pull --ff-only origin master
+          # Auto-detect PHP 8.4 binary on cPanel / Hostinger / Ubuntu
+          PHP_BIN=""
+          for candidate in \
+            /opt/cpanel/ea-php84/root/usr/bin/php \
+            /opt/alt/php84/usr/bin/php \
+            /usr/local/bin/php84 \
+            /usr/bin/php8.4 \
+            "$(command -v php)"; do
+            if [ -x "$candidate" ]; then
+              PHP_BIN="$candidate"
+              break
+            fi
+          done
+          echo "Using PHP: $($PHP_BIN -r 'echo PHP_VERSION;') ($PHP_BIN)"
 
-          PHP_BIN="/opt/alt/php84/usr/bin/php"
-          if [ ! -x "$PHP_BIN" ]; then
-            PHP_BIN="$(command -v php)"
+          COMPOSER_BIN="$(command -v composer || true)"
+          if [ -z "$COMPOSER_BIN" ]; then
+            echo "Composer not found in PATH; downloading temporary composer.phar..."
+            "$PHP_BIN" -r "copy('https://getcomposer.org/installer', 'composer-setup.php');"
+            "$PHP_BIN" composer-setup.php --quiet
+            rm -f composer-setup.php
+            COMPOSER_BIN="$APP_PATH/composer.phar"
           fi
-          COMPOSER_BIN="$(command -v composer)"
 
-          if [ -f vendor/composer/platform_check.php ] && grep -qE "80401|>= 8\.4\.1" vendor/composer/platform_check.php; then
-            echo "Removing stale vendor directory requiring PHP >= 8.4.1..."
+          # Ensure required Laravel storage directories exist
+          mkdir -p storage/app/public storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache
+
+          # Replace stale vendor/ if previous platform_check required PHP > 8.4.0
+          if [ -f vendor/composer/platform_check.php ] && grep -qE "8040[1-9]|>= 8\.4\.[1-9]" vendor/composer/platform_check.php; then
+            echo "Detected stale vendor platform_check.php; reinstalling cleanly..."
             rm -rf vendor
           fi
 
+          "$PHP_BIN" artisan down --retry=15 --refresh=10 || true
+
           "$PHP_BIN" "$COMPOSER_BIN" install --no-dev --no-interaction --prefer-dist --optimize-autoloader
+          [ -f "$APP_PATH/composer.phar" ] && rm -f "$APP_PATH/composer.phar"
+
+          # Safe pending migrations only (never migrate:fresh or db:seed)
           "$PHP_BIN" artisan migrate --force
+
+          # Create public/storage symlink if missing
+          if [ ! -L public/storage ] && [ ! -e public/storage ]; then
+            "$PHP_BIN" artisan storage:link || true
+          fi
+
+          # Secure permissions
+          find storage bootstrap/cache -type d -exec chmod 775 {} +
+          find storage bootstrap/cache -type f -exec chmod 664 {} +
+          [ -f .env ] && chmod 600 .env
+
+          # Refresh caches cleanly
           "$PHP_BIN" artisan optimize:clear
           "$PHP_BIN" artisan config:cache
           "$PHP_BIN" artisan route:cache
+          "$PHP_BIN" artisan view:cache
+
+          "$PHP_BIN" artisan up
+          EOF
+
+      # ---------------- SFTP / FTPS Fallback Deployment (No SSH Required) ----------------
+      - name: Setup PHP 8.4 for production vendor build (SFTP/FTPS)
+        if: steps.config.outputs.mode == 'sftp' || steps.config.outputs.mode == 'ftps'
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, xml, ctype, iconv, intl, pdo, pdo_mysql, curl, zip, gd, bcmath
+          coverage: none
+
+      - name: Build production vendor/ (SFTP/FTPS)
+        if: steps.config.outputs.mode == 'sftp' || steps.config.outputs.mode == 'ftps'
+        run: composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
+
+      - name: Deploy files via SFTP / FTPS (lftp)
+        if: steps.config.outputs.mode == 'sftp' || steps.config.outputs.mode == 'ftps'
+        env:
+          MODE: ${{ steps.config.outputs.mode }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST || secrets.HOSTINGER_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER || secrets.HOSTINGER_USER }}
+          DEPLOY_PORT: ${{ steps.config.outputs.port }}
+          DEPLOY_PASSWORD: ${{ secrets.DEPLOY_PASSWORD }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH || secrets.HOSTINGER_PATH }}
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+          if [ "$MODE" = "sftp" ]; then
+            PROTO="sftp"
+            SSL_OPTS=""
+          else
+            PROTO="ftp"
+            SSL_OPTS="set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate yes;"
+          fi
+          lftp -c "
+            set cmd:fail-exit yes;
+            set net:max-retries 3;
+            ${SSL_OPTS}
+            open -u \"$DEPLOY_USER\",\"$DEPLOY_PASSWORD\" -p \"$DEPLOY_PORT\" ${PROTO}://\"$DEPLOY_HOST\";
+            mirror --reverse --delete --verbose --parallel=4 \
+              --exclude-glob .git/ \
+              --exclude-glob .github/ \
+              --exclude-glob .deploy_backups/ \
+              --exclude-glob node_modules/ \
+              --exclude-glob tests/ \
+              --exclude-glob .env \
+              --exclude-glob .env.* \
+              --exclude-glob storage/app/public/ \
+              --exclude-glob storage/logs/ \
+              --exclude-glob storage/framework/sessions/ \
+              --exclude-glob storage/framework/cache/ \
+              --exclude-glob storage/framework/views/ \
+              --exclude-glob storage/*.key \
+              --exclude-glob database/*.sqlite* \
+              --exclude-glob public/storage \
+              ./ \"$DEPLOY_PATH\";
+            bye
+          "
+
+      # ---------------- Post-Deploy Verification & Automatic Rollback ----------------
+      - name: Verify live website availability
+        id: verify
+        if: steps.config.outputs.mode != 'none'
+        env:
+          DEPLOY_URL: ${{ secrets.DEPLOY_URL || 'https://wa.seradealbd.com' }}
+        run: |
+          set -euo pipefail
+          URL="${DEPLOY_URL%/}"
+          for attempt in 1 2 3; do
+            BODY="$(curl -sS -L --max-time 20 -w "\n%{http_code}" "$URL/" || true)"
+            CODE="$(echo "$BODY" | tail -n1)"
+            echo "Attempt $attempt -> HTTP $CODE ($URL/)"
+            if [ "$CODE" = "200" ] && ! echo "$BODY" | grep -q "Composer detected issues"; then
+              UP_CODE="$(curl -sS -o /dev/null -w "%{http_code}" --max-time 15 "$URL/up" || true)"
+              echo "Health endpoint /up -> HTTP $UP_CODE"
+              if [ "$UP_CODE" = "200" ]; then
+                echo "Live site verification PASSED."
+                exit 0
+              fi
+            fi
+            sleep 5
+          done
+          echo "::error::Live site verification FAILED for $URL"
+          exit 1
+
+      - name: Automatic rollback on failed verification (SSH)
+        if: failure() && steps.config.outputs.mode == 'ssh' && steps.backup.outputs.name != ''
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST || secrets.HOSTINGER_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER || secrets.HOSTINGER_USER }}
+          DEPLOY_PORT: ${{ steps.config.outputs.port }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH || secrets.HOSTINGER_PATH }}
+          BACKUP_NAME: ${{ steps.backup.outputs.name }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -p "$DEPLOY_PORT" -o StrictHostKeyChecking=accept-new \
+            "${DEPLOY_USER}@${DEPLOY_HOST}" bash -s -- "$DEPLOY_PATH" "$BACKUP_NAME" <<'EOF'
+          set -euo pipefail
+          APP_PATH="$1"
+          BACKUP_NAME="$2"
+          cd "$APP_PATH"
+          if [ -f ".deploy_backups/$BACKUP_NAME" ]; then
+            echo "Rolling back to .deploy_backups/$BACKUP_NAME..."
+            tar -xzf ".deploy_backups/$BACKUP_NAME" -C "$APP_PATH"
+            PHP_BIN="/opt/cpanel/ea-php84/root/usr/bin/php"
+            [ -x "$PHP_BIN" ] || PHP_BIN="/opt/alt/php84/usr/bin/php"
+            [ -x "$PHP_BIN" ] || PHP_BIN="$(command -v php)"
+            "$PHP_BIN" artisan optimize:clear || true
+            "$PHP_BIN" artisan up || true
+            echo "Rollback complete."
+          fi
           EOF
 
       - name: Cleanup SSH key
