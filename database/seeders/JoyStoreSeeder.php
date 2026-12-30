@@ -22,7 +22,7 @@ class JoyStoreSeeder extends Seeder
     public function run(): void
     {
         User::updateOrCreate(
-            ['email' => 'admin@joystudio.dev'],
+            ['email' => 'labonifood2014@gmail.com'],
             [
                 'name' => 'JOY Admin',
                 'password' => Hash::make('password123'),
